@@ -57,12 +57,22 @@ test('higher slippage or latency never increases realReturnPct on identical data
   assert.ok(worse.metrics.realReturnPct <= base.metrics.realReturnPct);
 });
 
-test('runBacktest uses bar i+1 fill (no look-ahead): changing last bar alone does not change bar count', () => {
-  const custom = generateSyntheticBars('synthetic_bull', 99, 80);
-  const r = runBacktest({
-    fastSma: 5, slowSma: 15, slippageBps: 0, makerFeeBps: 0, takerFeeBps: 0, latencyMs: 0, partialFillPct: 100, regime: 'synthetic_bull', seed: 99
-  }, custom);
-  assert.equal(r.bars.length, custom.length - 15 - 1);
+test('friction breakdown reconciles exactly with frictionDragUsd within $0.05', () => {
+  const res = runBacktest({
+    fastSma: 9, slowSma: 26, slippageBps: 8, makerFeeBps: 2, takerFeeBps: 6, latencyMs: 140, partialFillPct: 85, regime: 'synthetic_chop', seed: 2027
+  });
+  const sum = res.friction.slippageUsd + res.friction.feesUsd + res.friction.latencyUsd + res.friction.partialFillImpactUsd;
+  assert.ok(Math.abs(sum - res.metrics.frictionDragUsd) < 0.05, `Sum ${sum} != drag ${res.metrics.frictionDragUsd}`);
+});
+
+test('real look-ahead check: mutating only the final bar does not alter earlier equity points', () => {
+  const barsA = generateSyntheticBars('synthetic_bull', 99, 80);
+  const barsB = barsA.map((b, i) => i === barsA.length - 1 ? { ...b, close: b.close * 10 } : { ...b });
+  const cfg = { fastSma: 5, slowSma: 15, slippageBps: 0, makerFeeBps: 0, takerFeeBps: 0, latencyMs: 0, partialFillPct: 100, regime: 'synthetic_bull', seed: 99 };
+  const rA = runBacktest(cfg, barsA);
+  const rB = runBacktest(cfg, barsB);
+  assert.deepEqual(rA.idealEquity.slice(0, -1), rB.idealEquity.slice(0, -1));
+  assert.deepEqual(rA.realEquity.slice(0, -1), rB.realEquity.slice(0, -1));
 });
 
 test('runBacktest is deterministic for identical seeds', () => {
