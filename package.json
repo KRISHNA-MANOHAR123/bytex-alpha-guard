@@ -1,0 +1,11 @@
+{
+  "name": "bytex-alpha-guard",
+  "version": "1.0.0",
+  "description": "Deterministic backtesting & slippage risk workbench for open-source trading engines",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "author": "KRISHNA-MANOHAR123",
+  "license": "MIT"
+}
