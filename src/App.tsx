@@ -8,6 +8,33 @@ export default function App() {
   const [customBars, setCustomBars] = useState<Bar[] | undefined>();
   const [csvError, setCsvError] = useState('');
   const [label, setLabel] = useState('Simulation — Synthetic Chop Series');
+  const [manifestHash, setManifestHash] = useState('');
+  const [stellarAccount, setStellarAccount] = useState('');
+  const [stellarKey, setStellarKey] = useState('alphaguard_sha256');
+  const [stellarStatus, setStellarStatus] = useState('');
+
+  async function computeAndVerifyStellar() {
+    setStellarStatus('Computing canonical SHA-256 manifest digest...');
+    const canonical = JSON.stringify({ engine: 'bytex-alphaguard-v2', params, metrics });
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonical));
+    const hex = [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+    setManifestHash(hex);
+    if (!stellarAccount.trim()) {
+      setStellarStatus('Manifest hashed locally. Enter a Stellar Testnet account (G...) to verify an on-chain ManageData entry.');
+      return;
+    }
+    try {
+      const r = await fetch(`https://horizon-testnet.stellar.org/accounts/${encodeURIComponent(stellarAccount.trim())}`);
+      if (!r.ok) throw new Error(`Horizon HTTP ${r.status}`);
+      const acc = await r.json();
+      const b64 = acc?.data?.[stellarKey.trim()];
+      if (!b64) { setStellarStatus(`Account found, but no ManageData entry for key "${stellarKey.trim()}".`); return; }
+      const decoded = atob(b64).trim();
+      setStellarStatus(decoded === hex ? `MATCH — On-chain digest matches (${hex.slice(0, 14)}…)` : `MISMATCH — On-chain: ${decoded.slice(0, 14)}… vs Local: ${hex.slice(0, 14)}…`);
+    } catch (e) {
+      setStellarStatus(`Horizon lookup failed: ${e instanceof Error ? e.message : 'Network error'}`);
+    }
+  }
 
   const res = useMemo(() => runBacktest(params, customBars), [params, customBars]);
   const { idealEquity, realEquity, metrics, friction } = res;
@@ -41,6 +68,7 @@ export default function App() {
         </div>
         <div className="actions">
           <button onClick={() => { setCustomBars(undefined); setParams(p => ({ ...p, regime: 'synthetic_bull', slippageBps: 18, latencyMs: 260 })); setLabel('Simulation — Synthetic Bull (High Friction Demo)'); }}>60s Guided Demo</button>
+          <a className="btn" href="./3d.html">3D View</a>
           <a className="btn" href="./presentation.html">Pitch Deck</a>
         </div>
       </header>
@@ -91,6 +119,16 @@ export default function App() {
                 <tr><td>Partial-Fill Opportunity Impact</td><td className="mono">${friction.partialFillImpactUsd.toLocaleString()}</td></tr>
               </tbody>
             </table>
+          </div>
+          <div className="panel">
+            <div className="panel-head"><span className="panel-title">Verify Manifest Hash on Stellar Testnet</span></div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10 }}>
+              <input type="text" placeholder="Stellar Testnet Public Key (G...)" value={stellarAccount} onChange={e => setStellarAccount(e.target.value)} />
+              <input type="text" placeholder="ManageData Key" value={stellarKey} onChange={e => setStellarKey(e.target.value)} />
+              <button className="primary" onClick={computeAndVerifyStellar}>Hash & Verify on Horizon</button>
+            </div>
+            {manifestHash && <div className="mono" style={{ fontSize: 11, color: 'var(--muted)', marginTop: 8, wordBreak: 'break-all' }}>SHA-256: {manifestHash}</div>}
+            {stellarStatus && <div className="mono" style={{ fontSize: 11, color: stellarStatus.startsWith('MATCH') ? 'var(--accent)' : stellarStatus.startsWith('MISMATCH') ? 'var(--crimson)' : 'var(--warn)', marginTop: 6 }}>{stellarStatus}</div>}
           </div>
         </main>
       </div>
