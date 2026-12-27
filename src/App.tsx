@@ -116,7 +116,8 @@ export default function App() {
                 <tr><td>Slippage Cost</td><td className="mono">${friction.slippageUsd.toLocaleString()}</td></tr>
                 <tr><td>Exchange Fees</td><td className="mono">${friction.feesUsd.toLocaleString()}</td></tr>
                 <tr><td>Latency Cost (assumed 1.5 bps / 100 ms)</td><td className="mono">${friction.latencyUsd.toLocaleString()}</td></tr>
-                <tr><td>Partial-Fill Opportunity Impact</td><td className="mono">${friction.partialFillImpactUsd.toLocaleString()}</td></tr>
+                <tr><td>Direct Costs (Slippage + Fees + Latency)</td><td className="mono">${friction.directExecutionCostUsd.toLocaleString()}</td></tr>
+                <tr><td>Unfilled Share Opportunity Drag (measured entry→exit)</td><td className="mono">${friction.unfilledShareDragUsd.toLocaleString()}</td></tr>
               </tbody>
             </table>
           </div>
