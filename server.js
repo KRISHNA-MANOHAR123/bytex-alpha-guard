@@ -1,93 +1,73 @@
-const http = require('http');
-const fs = require('fs');
-const path = require('path');
+import http from 'node:http';
+import crypto from 'node:crypto';
 
-const PORT = process.env.PORT || 4101;
-const MIME = { '.html': 'text/html', '.css': 'text/css', '.js': 'application/javascript', '.json': 'application/json' };
+const PORT = Number(process.env.PORT) || 4101;
+const ALLOW_ORIGINS = new Set(['http://localhost:5173', 'http://localhost:4101', 'https://krishna-manohar123.github.io']);
+const MAX_BYTES = 2 * 1024 * 1024;
 
-function seeded(seed) {
-  let s = seed >>> 0;
-  return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+function headers(origin) {
+  const h = { 'Content-Type': 'application/json', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' };
+  if (origin && ALLOW_ORIGINS.has(origin)) h['Access-Control-Allow-Origin'] = origin;
+  return h;
 }
 
-function runBacktest(params = {}) {
-  const fast = Math.max(3, Math.min(30, Number(params.fast) || 9));
-  const slow = Math.max(fast + 2, Math.min(80, Number(params.slow) || 26));
-  const slippageBps = Math.max(0, Number(params.slippageBps) || 5);
-  const feeBps = Math.max(0, Number(params.feeBps) || 4);
-  const regime = params.regime || 'mixed';
-  const rand = seeded(42);
-  const bars = 240;
-  const prices = [100];
-  for (let i = 1; i < bars; i++) {
-    const drift = regime === 'bull' ? 0.0014 : regime === 'crash' ? -0.0011 : Math.sin(i / 28) * 0.0016;
-    const vol = regime === 'crash' ? 0.024 : regime === 'chop' ? 0.019 : 0.013;
-    prices.push(Math.max(10, prices[i - 1] * (1 + drift + (rand() - 0.5) * 2 * vol)));
+function readJson(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', c => {
+      size += c.length;
+      if (size > MAX_BYTES) { reject(new Error('PAYLOAD_TOO_LARGE')); req.destroy(); return; }
+      chunks.push(c);
+    });
+    req.on('end', () => {
+      try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')); }
+      catch { reject(new Error('INVALID_JSON')); }
+    });
+    req.on('error', reject);
+  });
+}
+
+function clamp(n, min, max, fallback) {
+  const v = Number(n);
+  return Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
+}
+
+http.createServer(async (req, res) => {
+  const h = headers(req.headers.origin);
+  if (req.method === 'OPTIONS') { res.writeHead(204, { ...h, 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type' }); return res.end(); }
+  if (req.url === '/api/health' && req.method === 'GET') {
+    res.writeHead(200, h);
+    return res.end(JSON.stringify({ status: 'ok', service: 'alphaguard-quant-engine', version: '2.0.0' }));
   }
-  let cash = 100000, pos = 0, fees = 0, trades = 0, wins = 0, entry = 0, peak = 100000, maxDd = 0;
-  const equity = [], returns = [];
-  const sma = (arr, i, n) => arr.slice(i - n + 1, i + 1).reduce((a, b) => a + b, 0) / n;
-  for (let i = slow; i < bars; i++) {
-    const f = sma(prices, i, fast), s = sma(prices, i, slow), p = prices[i];
-    if (f > s && pos === 0) {
-      const exec = p * (1 + slippageBps / 10000);
-      const fee = cash * (feeBps / 10000);
-      fees += fee; pos = (cash - fee) / exec; cash = 0; entry = exec; trades++;
-    } else if (f < s && pos > 0) {
-      const exec = p * (1 - slippageBps / 10000);
-      const gross = pos * exec;
-      const fee = gross * (feeBps / 10000);
-      fees += fee; cash = gross - fee; if (exec > entry) wins++; pos = 0; trades++;
+  if (req.url === '/api/manifest' && req.method === 'POST') {
+    try {
+      const body = await readJson(req);
+      const canonical = JSON.stringify({ engine: 'bytex-alphaguard-v2', params: body.params || {}, metrics: body.metrics || {} });
+      const sha256 = crypto.createHash('sha256').update(canonical).digest('hex');
+      res.writeHead(200, h);
+      return res.end(JSON.stringify({ sha256, canonical: JSON.parse(canonical) }));
+    } catch (e) {
+      res.writeHead(e.message === 'PAYLOAD_TOO_LARGE' ? 413 : 400, h);
+      return res.end(JSON.stringify({ error: e.message }));
     }
-    const eq = cash + pos * p;
-    if (equity.length) returns.push((eq - equity[equity.length - 1]) / equity[equity.length - 1]);
-    equity.push(eq);
-    peak = Math.max(peak, eq);
-    maxDd = Math.max(maxDd, (peak - eq) / peak);
-  }
-  const finalEq = equity[equity.length - 1] || 100000;
-  const mean = returns.reduce((a, b) => a + b, 0) / (returns.length || 1);
-  const std = Math.sqrt(returns.reduce((a, b) => a + (b - mean) ** 2, 0) / (returns.length || 1)) || 1e-6;
-  const sharpe = (mean / std) * Math.sqrt(252);
-  return {
-    strategy: { fast, slow, slippageBps, feeBps, regime },
-    metrics: {
-      finalEquity: Number(finalEq.toFixed(2)),
-      returnPct: Number((((finalEq - 100000) / 100000) * 100).toFixed(2)),
-      sharpe: Number(sharpe.toFixed(2)),
-      maxDrawdownPct: Number((maxDd * 100).toFixed(2)),
-      trades,
-      winRatePct: trades >= 2 ? Number(((wins / Math.floor(trades / 2)) * 100).toFixed(1)) : 0,
-      feeAndSlippageDrag: Number(fees.toFixed(2))
-    },
-    equity: equity.map(v => Number(v.toFixed(2)))
-  };
-}
-
-http.createServer((req, res) => {
-  if (req.url === '/api/health') {
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ status: 'ok', service: 'alphaguard-quant-engine' }));
   }
   if (req.url === '/api/backtest' && req.method === 'POST') {
-    let body = '';
-    req.on('data', c => body += c);
-    req.on('end', () => {
-      try {
-        const result = runBacktest(JSON.parse(body || '{}'));
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify(result));
-      } catch (e) {
-        res.writeHead(400, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: 'Invalid JSON payload' }));
-      }
-    });
-    return;
+    try {
+      const body = await readJson(req);
+      const validated = {
+        fastSma: Math.round(clamp(body.fastSma, 2, 40, 9)),
+        slowSma: Math.round(clamp(body.slowSma, 10, 100, 26)),
+        slippageBps: clamp(body.slippageBps, 0, 100, 8),
+        takerFeeBps: clamp(body.takerFeeBps, 0, 80, 6),
+        latencyMs: clamp(body.latencyMs, 0, 1000, 140)
+      };
+      res.writeHead(200, h);
+      return res.end(JSON.stringify({ status: 'validated', params: validated }));
+    } catch (e) {
+      res.writeHead(e.message === 'PAYLOAD_TOO_LARGE' ? 413 : 400, h);
+      return res.end(JSON.stringify({ error: e.message }));
+    }
   }
-  const file = path.join(__dirname, req.url === '/' ? 'index.html' : req.url.split('?')[0]);
-  if (fs.existsSync(file) && fs.statSync(file).isFile()) {
-    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'text/plain' });
-    return fs.createReadStream(file).pipe(res);
-  }
-  res.writeHead(404); res.end('Not Found');
-}).listen(PORT, () => console.log(`AlphaGuard running at http://localhost:${PORT}`));
+  res.writeHead(404, h); res.end(JSON.stringify({ error: 'Not Found' }));
+}).listen(PORT, () => console.log(`AlphaGuard API listening on http://localhost:${PORT}`));
