@@ -1,31 +1,59 @@
 # AlphaGuard Quant Engine
 
-Deterministic backtesting, execution-reality friction simulator, rolling out-of-sample Kupiec POF VaR audit workbench, and optional Stellar Testnet manifest hash verifier.
+Deterministic backtesting, execution-reality friction simulator, rolling out-of-sample Kupiec POF VaR audit workbench, and read-only Stellar Testnet manifest hash verifier.
 
-## Who This Is For
-Small quantitative research teams and DeFi risk analysts auditing SMA/momentum backtests before capital deployment. Typical workflow: upload an OHLCV CSV (validated on the `close` header), compare zero-friction vs realistic execution equity curves, inspect the rolling 100-bar out-of-sample Kupiec POF p-value, and hash the canonical JSON manifest to compare against an anchored Stellar Testnet `ManageData` entry.
+## How to Run
 
-## What Is Real vs Simulated
-- **Real:** Header-validated CSV parser (`src/core/engine.ts`), look-ahead-free next-bar fills (`signal bar i → fill bar i+1`), exact `erfc`-based 1-df chi-square Kupiec POF test, zero-dependency Node API (`server.js` calling the real `runBacktest` engine), browser Web Crypto SHA-256 hashing, and live read-only Stellar Testnet Horizon lookup (`horizon-testnet.stellar.org`).
-- **Simulated:** Built-in market regimes (`synthetic_chop`, `synthetic_bull`, `synthetic_crash`) are clearly labeled **Simulation**. Latency cost uses an explicit linear assumption (`1.5 bps` per `100 ms`).
-- **Not Included:** No live brokerage or real-money order execution. Anchoring a new `ManageData` transaction on Stellar Testnet requires your own Testnet key (see `.env.example`; never commit secret keys).
+### Prerequisites
+- **Node.js** 22+ and **npm**
 
-## Run Locally
+### Setup
 ```bash
 npm install
-npm test          # 9 real tests importing src/core/engine.ts
-npx tsc --noEmit  # TypeScript check
+cp .env.example .env
+```
+No secret key is required to run the web app, tests, build, or API. Only broadcasting a new Stellar Testnet anchor transaction requires `STELLAR_ANCHOR_SECRET`.
+
+### Environment Variables
+| Variable | Purpose | Required |
+|---|---|---|
+| `STELLAR_NETWORK` | Must be `testnet` for `scripts/anchor.ts` (refuses mainnet) | Anchor script only |
+| `STELLAR_HORIZON_URL` | Horizon endpoint (default `https://horizon-testnet.stellar.org`) | No |
+| `STELLAR_ANCHOR_ACCOUNT` | Public Testnet account (`G...`) for manifest anchoring | Anchor script only |
+| `STELLAR_ANCHOR_SECRET` | Server-side signing secret (`S...`); never expose in frontend or commit | Anchor script only |
+| `PORT` | Optional Node API port (default `4101`) | No |
+
+### Start the Demo (One Command)
+```bash
+npm run dev
+```
+Open **`http://localhost:5173`** (React workbench), **`http://localhost:5173/3d.html`** (interactive Three.js 3D view), or **`http://localhost:5173/presentation.html`** (pitch deck).
+
+### Other Commands
+```bash
+npm test          # 10 tests importing src/core/engine.ts
+npx tsc --noEmit  # TypeScript strict check
 npm run build     # Production build -> dist/
-npm run dev       # Vite dev server
 npm start         # Zero-dependency Node API on :4101 (/api/health, /api/backtest, /api/manifest)
 ```
 
-## Live Pages
-- Interactive 3D Site: https://krishna-manohar123.github.io/bytex-alpha-guard/
-- Pitch Deck: https://krishna-manohar123.github.io/bytex-alpha-guard/presentation.html
-- Sample CSV: `public/sample-ohlcv.csv` (illustrative synthetic OHLCV format sample)
+## Who This Is For
+Small quantitative research teams and DeFi risk analysts auditing momentum backtests before committing capital. Typical workflow: upload an OHLCV CSV (header-validated on `close`), compare ideal zero-friction vs realistic execution equity, inspect the rolling 100-bar out-of-sample Kupiec POF p-value, and verify the canonical SHA-256 manifest digest against a Stellar Testnet `ManageData` entry.
 
-## Known Limitations
-- Built-in regimes are synthetic (not live exchange feeds).
-- Latency slippage is modeled linearly rather than via full L2 orderbook queue simulation.
-- No on-chain Testnet transaction is bundled until you anchor a manifest hash with your own Testnet key.
+## Friction Accounting & Fee Convention
+- **Unified fee model:** `takerFeeBps` is applied consistently on **both entry and exit** (this is documented directly in `src/core/engine.ts`).
+- **Direct execution costs:** `slippageUsd`, `feesUsd`, and `latencyUsd` (linear assumption: `1.5 bps` per `100 ms`) are paid directly on traded notional.
+- **Why `frictionDragUsd` (`idealFinal - realFinal`) differs from `directExecutionCostUsd`:** compounding path differences and idle cash held when `partialFillPct < 100%` affect ending equity independently of direct cash costs. The earlier misleading `unfilledShareDragUsd` row was removed from the cost table.
+
+## Status
+- **Runs on Stellar:** Live read-only Horizon Testnet `ManageData` verification in `src/App.tsx` (`MATCH` / `MISMATCH`). Broadcasting a new Testnet anchor transaction requires installing `@stellar/stellar-sdk` and funding a Testnet keypair (see `docs/ONCHAIN.md`).
+- **Simulated:** Built-in market regimes (`synthetic_chop`, `synthetic_bull`, `synthetic_crash`) are clearly labeled **Simulation**. `public/sample-ohlcv.csv` is an illustrative OHLCV format sample.
+- **Not built:** Live exchange data feeds, mainnet deployment, real-money order execution, and full L2 orderbook queue simulation.
+
+## Live Pages
+- Workbench (`/`): https://krishna-manohar123.github.io/bytex-alpha-guard/
+- Interactive 3D View (`/3d.html`): https://krishna-manohar123.github.io/bytex-alpha-guard/3d.html
+- Pitch Deck (`/presentation.html`): https://krishna-manohar123.github.io/bytex-alpha-guard/presentation.html
+
+## License
+MIT License — see [LICENSE](./LICENSE).

@@ -44,17 +44,21 @@ test('zero friction yields realReturnPct equal to idealReturnPct', () => {
   assert.equal(res.metrics.realReturnPct, res.metrics.idealReturnPct);
   assert.equal(res.metrics.frictionDragUsd, 0);
   assert.equal(res.friction.directExecutionCostUsd, 0);
-  assert.equal(res.friction.unfilledShareDragUsd, 0);
 });
 
-test('independent friction check: directExecutionCostUsd equals sum of slip + fees + latency', () => {
+test('closed-form single-entry cost test (independent of engine formulas)', () => {
+  // Strictly rising 30-bar series triggers exactly 1 entry on $100,000 notional (100% fill).
+  // With 10 bps slippage, 10 bps taker fee, 0 ms latency:
+  //   expected entry slippage = $100,000 * 0.001 = $100.00
+  //   expected entry fee      = $100,000 * 0.001 = $100.00
+  const bars = Array.from({ length: 30 }, (_, idx) => ({ ts: `B${idx}`, close: 100 + idx }));
   const res = runBacktest({
-    fastSma: 9, slowSma: 26, slippageBps: 10, makerFeeBps: 2, takerFeeBps: 6, latencyMs: 200, partialFillPct: 80, regime: 'synthetic_bull', seed: 2027
-  });
-  const expectedDirect = Number((res.friction.slippageUsd + res.friction.feesUsd + res.friction.latencyUsd).toFixed(2));
-  assert.ok(Math.abs(res.friction.directExecutionCostUsd - expectedDirect) <= 0.02);
-  // With 10 bps slippage and 200 ms latency (3 bps), slippage / latency ratio must equal 10 / 3
-  assert.ok(Math.abs(res.friction.slippageUsd / res.friction.latencyUsd - (10 / 3)) < 0.01);
+    fastSma: 3, slowSma: 10, slippageBps: 10, makerFeeBps: 0, takerFeeBps: 10, latencyMs: 0, partialFillPct: 100, regime: 'synthetic_bull'
+  }, bars);
+  assert.equal(res.metrics.trades, 1);
+  assert.ok(Math.abs(res.friction.slippageUsd - 100) < 0.01);
+  assert.ok(Math.abs(res.friction.feesUsd - 100) < 0.01);
+  assert.ok(Math.abs(res.friction.latencyUsd - 0) < 0.01);
 });
 
 test('single entry at bar i fills at prices[i+1] (no look-ahead)', () => {

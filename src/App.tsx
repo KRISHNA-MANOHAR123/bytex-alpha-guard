@@ -116,8 +116,8 @@ export default function App() {
                 <tr><td>Slippage Cost</td><td className="mono">${friction.slippageUsd.toLocaleString()}</td></tr>
                 <tr><td>Exchange Fees</td><td className="mono">${friction.feesUsd.toLocaleString()}</td></tr>
                 <tr><td>Latency Cost (assumed 1.5 bps / 100 ms)</td><td className="mono">${friction.latencyUsd.toLocaleString()}</td></tr>
-                <tr><td>Direct Costs (Slippage + Fees + Latency)</td><td className="mono">${friction.directExecutionCostUsd.toLocaleString()}</td></tr>
-                <tr><td>Unfilled Share Opportunity Drag (measured entry→exit)</td><td className="mono">${friction.unfilledShareDragUsd.toLocaleString()}</td></tr>
+                <tr><td>Direct Costs Paid (Slippage + Fees + Latency)</td><td className="mono">${friction.directExecutionCostUsd.toLocaleString()}</td></tr>
+                <tr><td style={{ color: 'var(--muted)' }}>Note: Ideal − Live Equity Gap (${metrics.frictionDragUsd.toLocaleString()}) also reflects compounding & idle cash when Partial Fill &lt; 100%.</td><td className="mono">takerFeeBps both sides</td></tr>
               </tbody>
             </table>
           </div>

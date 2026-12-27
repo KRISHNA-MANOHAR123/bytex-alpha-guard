@@ -15,7 +15,6 @@ export interface FrictionBreakdown {
   feesUsd: number;
   latencyUsd: number;
   directExecutionCostUsd: number;
-  unfilledShareDragUsd: number;
 }
 export interface BacktestResult {
   params: BacktestParams;
@@ -134,8 +133,8 @@ export function runBacktest(raw: BacktestParams, customBars?: Bar[]): BacktestRe
   const bars = customBars && customBars.length > params.slowSma + 12 ? customBars : generateSyntheticBars(params.regime, params.seed, 320);
   const prices = bars.map(b => b.close);
   const initial = 100000;
-  let iCash = initial, iPos = 0, rCash = initial, rPos = 0, rEntry = 0, rEntryRaw = 0, rUnfilledCash = 0, trades = 0, wins = 0;
-  let slipCost = 0, feeCost = 0, latCost = 0, unfilledDrag = 0;
+  let iCash = initial, iPos = 0, rCash = initial, rPos = 0, rEntry = 0, trades = 0, wins = 0;
+  let slipCost = 0, feeCost = 0, latCost = 0;
   const idealEquity: number[] = [], realEquity: number[] = [], drawdownPct: number[] = [], rets: number[] = [];
   let peak = initial, maxDd = 0;
 
@@ -154,8 +153,6 @@ export function runBacktest(raw: BacktestParams, customBars?: Bar[]): BacktestRe
       if (iPos === 0) { iPos = iCash / fillPrice; iCash = 0; }
       if (rPos === 0) {
         const alloc = rCash * fillRatio;
-        rUnfilledCash = rCash - alloc;
-        rEntryRaw = fillPrice;
         const exec = fillPrice * (1 + (params.slippageBps + latencyBps) / 10000);
         const fee = alloc * (params.takerFeeBps / 10000);
         slipCost += alloc * (params.slippageBps / 10000);
@@ -169,11 +166,6 @@ export function runBacktest(raw: BacktestParams, customBars?: Bar[]): BacktestRe
     } else if (f < s) {
       if (iPos > 0) { iCash = iPos * fillPrice; iPos = 0; }
       if (rPos > 0) {
-        if (rUnfilledCash > 0 && rEntryRaw > 0) {
-          // Independent opportunity cost on the unfilled share from entry to exit fill price
-          unfilledDrag += rUnfilledCash * ((fillPrice - rEntryRaw) / rEntryRaw);
-          rUnfilledCash = 0;
-        }
         const exec = fillPrice * (1 - (params.slippageBps + latencyBps) / 10000);
         const gross = rPos * exec;
         const fee = gross * (params.takerFeeBps / 10000);
@@ -236,8 +228,7 @@ export function runBacktest(raw: BacktestParams, customBars?: Bar[]): BacktestRe
       slippageUsd: Number(slipCost.toFixed(2)),
       feesUsd: Number(feeCost.toFixed(2)),
       latencyUsd: Number(latCost.toFixed(2)),
-      directExecutionCostUsd: Number(directCosts.toFixed(2)),
-      unfilledShareDragUsd: Number(unfilledDrag.toFixed(2))
+      directExecutionCostUsd: Number(directCosts.toFixed(2))
     },
     metrics: {
       idealReturnPct: Number((((finalI - initial) / initial) * 100).toFixed(2)),
