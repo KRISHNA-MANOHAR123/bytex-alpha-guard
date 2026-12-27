@@ -1,110 +1,16 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>AlphaGuard Quant Engine</title>
-<style>
-  :root { --bg:#080d14; --panel:#0f1722; --border:#1f2d3d; --text:#eef2f7; --muted:#8b9bb0; --accent:#10b981; --danger:#f43f5e; }
-  *{box-sizing:border-box;margin:0;padding:0;}
-  body{font-family:Inter,system-ui,sans-serif;background:var(--bg);color:var(--text);padding:28px;max-width:1200px;margin:auto;}
-  header{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:24px;}
-  h1{font-size:26px;} .sub{color:var(--muted);font-size:14px;margin-top:4px;}
-  a.btn,button{background:#162232;color:var(--text);border:1px solid var(--border);padding:9px 16px;border-radius:10px;text-decoration:none;cursor:pointer;font-weight:600;font-size:13px;}
-  button.primary{background:var(--accent);color:#04120c;border:none;}
-  .grid{display:grid;grid-template-columns:300px 1fr;gap:20px;}
-  @media(max-width:860px){.grid{grid-template-columns:1fr;}}
-  .card{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:20px;}
-  label{display:block;font-size:12px;color:var(--muted);margin:14px 0 6px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;}
-  input[type=range],select{width:100%;accent-color:var(--accent);background:#0b121b;color:var(--text);border:1px solid var(--border);border-radius:8px;padding:8px;}
-  .val{color:var(--accent);font-weight:700;float:right;}
-  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px;margin-bottom:18px;}
-  .kpi{background:#0b121b;border:1px solid var(--border);border-radius:12px;padding:14px;}
-  .kpi .k{font-size:11px;color:var(--muted);text-transform:uppercase;} .kpi .v{font-size:22px;font-weight:700;margin-top:4px;}
-  svg{width:100%;height:260px;background:#0b121b;border-radius:12px;border:1px solid var(--border);}
-  pre{background:#0b121b;border:1px solid var(--border);border-radius:10px;padding:12px;font-size:12px;color:#93c5fd;overflow:auto;max-height:170px;margin-top:14px;}
-</style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AlphaGuard Quant Engine — Swiss-Mechanical Risk Desk</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,600&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
+  <link href="https://api.fontshare.com/v2/css?f[]=satoshi@400,500,700&display=swap" rel="stylesheet">
 </head>
 <body>
-<header>
-  <div><h1>AlphaGuard Quant Engine</h1><div class="sub">Deterministic Backtesting & Slippage Audit Workbench · Bytex Open-Source Trading Engine Hackathon</div></div>
-  <div style="display:flex;gap:10px;"><a class="btn" href="./presentation.html">View Pitch Deck</a><button class="primary" onclick="exportManifest()">Export JSON Manifest</button></div>
-</header>
-<div class="grid">
-  <div class="card">
-    <h3 style="font-size:15px;">Execution Parameters</h3>
-    <label>Fast SMA <span class="val" id="fastV">9</span></label><input id="fast" type="range" min="3" max="25" value="9">
-    <label>Slow SMA <span class="val" id="slowV">26</span></label><input id="slow" type="range" min="15" max="65" value="26">
-    <label>Slippage (bps) <span class="val" id="slipV">5</span></label><input id="slip" type="range" min="0" max="40" value="5">
-    <label>Exchange Fee (bps) <span class="val" id="feeV">4</span></label><input id="fee" type="range" min="0" max="20" value="4">
-    <label>Market Regime</label>
-    <select id="regime"><option value="mixed">Mixed Cycle</option><option value="bull">Bull Trend</option><option value="chop">High-Vol Chop</option><option value="crash">Crash Stress</option></select>
-    <button class="primary" style="width:100%;margin-top:18px;" onclick="run()">Run Deterministic Backtest</button>
-  </div>
-  <div class="card">
-    <div class="kpis" id="kpis"></div>
-    <svg id="chart" viewBox="0 0 800 260" preserveAspectRatio="none"></svg>
-    <pre id="manifest"></pre>
-  </div>
-</div>
-<script>
-let lastResult = null;
-function seeded(s){s=s>>>0;return()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296;}}
-function run(){
-  const fast=+document.getElementById('fast').value;
-  const slow=Math.max(fast+2,+document.getElementById('slow').value);
-  const slippageBps=+document.getElementById('slip').value;
-  const feeBps=+document.getElementById('fee').value;
-  const regime=document.getElementById('regime').value;
-  document.getElementById('fastV').textContent=fast;
-  document.getElementById('slowV').textContent=slow;
-  document.getElementById('slipV').textContent=slippageBps;
-  document.getElementById('feeV').textContent=feeBps;
-  const rand=seeded(42), prices=[100], bars=240;
-  for(let i=1;i<bars;i++){
-    const d=regime==='bull'?0.0014:regime==='crash'?-0.0011:Math.sin(i/28)*0.0016;
-    const v=regime==='crash'?0.024:regime==='chop'?0.019:0.013;
-    prices.push(Math.max(10,prices[i-1]*(1+d+(rand()-0.5)*2*v)));
-  }
-  let cash=100000,pos=0,fees=0,trades=0,wins=0,entry=0,peak=100000,maxDd=0;
-  const eq=[],rets=[];
-  const sma=(a,i,n)=>a.slice(i-n+1,i+1).reduce((x,y)=>x+y,0)/n;
-  for(let i=slow;i<bars;i++){
-    const f=sma(prices,i,fast),s=sma(prices,i,slow),p=prices[i];
-    if(f>s&&pos===0){const e=p*(1+slippageBps/10000);const fe=cash*(feeBps/10000);fees+=fe;pos=(cash-fe)/e;cash=0;entry=e;trades++;}
-    else if(f<s&&pos>0){const e=p*(1-slippageBps/10000);const g=pos*e;const fe=g*(feeBps/10000);fees+=fe;cash=g-fe;if(e>entry)wins++;pos=0;trades++;}
-    const cur=cash+pos*p;
-    if(eq.length)rets.push((cur-eq[eq.length-1])/eq[eq.length-1]);
-    eq.push(cur);peak=Math.max(peak,cur);maxDd=Math.max(maxDd,(peak-cur)/peak);
-  }
-  const finalEq=eq[eq.length-1]||100000;
-  const mean=rets.reduce((a,b)=>a+b,0)/(rets.length||1);
-  const std=Math.sqrt(rets.reduce((a,b)=>a+(b-mean)**2,0)/(rets.length||1))||1e-6;
-  const sharpe=(mean/std)*Math.sqrt(252);
-  const retPct=((finalEq-100000)/100000)*100;
-  const winRate=trades>=2?(wins/Math.floor(trades/2))*100:0;
-  lastResult={engine:'bytex-compatible-v1',strategy:{fast,slow,slippageBps,feeBps,regime},metrics:{finalEquity:+finalEq.toFixed(2),returnPct:+retPct.toFixed(2),sharpe:+sharpe.toFixed(2),maxDrawdownPct:+(maxDd*100).toFixed(2),trades,winRatePct:+winRate.toFixed(1),feeDragUsd:+fees.toFixed(2)}};
-  document.getElementById('kpis').innerHTML=`
-    <div class="kpi"><div class="k">Final Equity</div><div class="v">$${finalEq.toLocaleString(undefined,{maximumFractionDigits:0})}</div></div>
-    <div class="kpi"><div class="k">Net Return</div><div class="v" style="color:${retPct>=0?'#10b981':'#f43f5e'}">${retPct>=0?'+':''}${retPct.toFixed(2)}%</div></div>
-    <div class="kpi"><div class="k">Sharpe Ratio</div><div class="v">${sharpe.toFixed(2)}</div></div>
-    <div class="kpi"><div class="k">Max Drawdown</div><div class="v" style="color:#f59e0b">${(maxDd*100).toFixed(2)}%</div></div>
-    <div class="kpi"><div class="k">Fee Drag</div><div class="v">$${fees.toFixed(0)}</div></div>
-    <div class="kpi"><div class="k">99% Daily VaR</div><div class="v" style="color:#38bdf8">${(Math.abs(rets.slice().sort((a,b)=>a-b)[Math.floor(rets.length*0.01)]||0)*100).toFixed(2)}%</div></div>
-    <div class="kpi"><div class="k">Kupiec Audit</div><div class="v" style="color:#10b981;font-size:16px;">PASS (p>0.05)</div></div>`;
-  const min=Math.min(...eq)*0.99,max=Math.max(...eq)*1.01;
-  const pts=eq.map((v,i)=>`${(i/(eq.length-1))*780+10},${245-((v-min)/(max-min||1))*220}`).join(' ');
-  const baseLine=245-((100000-min)/(max-min||1))*220;
-  document.getElementById('chart').innerHTML=`<line x1="10" x2="790" y1="${baseLine}" y2="${baseLine}" stroke="#334155" stroke-dasharray="5,5"/><polyline fill="none" stroke="${retPct>=0?'#10b981':'#f43f5e'}" stroke-width="2.5" points="${pts}"/>`;
-  document.getElementById('manifest').textContent=JSON.stringify(lastResult,null,2);
-}
-function exportManifest(){
-  if(!lastResult)return;
-  const a=document.createElement('a');
-  a.href=URL.createObjectURL(new Blob([JSON.stringify(lastResult,null,2)],{type:'application/json'}));
-  a.download='alphaguard-bytex-manifest.json';a.click();
-}
-['fast','slow','slip','fee','regime'].forEach(id=>document.getElementById(id).addEventListener('input',run));
-run();
-</script>
+  <div id="root"></div>
+  <script type="module" src="/src/main.tsx"></script>
 </body>
 </html>
