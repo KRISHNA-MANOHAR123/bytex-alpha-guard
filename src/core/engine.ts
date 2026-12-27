@@ -139,6 +139,7 @@ export function runBacktest(raw: BacktestParams, customBars?: Bar[]): BacktestRe
   let peak = initial, maxDd = 0;
 
   // Explicit linear latency slippage assumption: 1.5 bps per 100 ms
+  // Unified fee convention: takerFeeBps applied on both entry and exit
   const latencyBps = (params.latencyMs / 100) * 1.5;
   const fillRatio = params.partialFillPct / 100;
 
@@ -167,7 +168,7 @@ export function runBacktest(raw: BacktestParams, customBars?: Bar[]): BacktestRe
       if (rPos > 0) {
         const exec = fillPrice * (1 - (params.slippageBps + latencyBps) / 10000);
         const gross = rPos * exec;
-        const fee = gross * ((params.makerFeeBps + params.takerFeeBps) / 20000);
+        const fee = gross * (params.takerFeeBps / 10000);
         slipCost += gross * (params.slippageBps / 10000);
         latCost += gross * (latencyBps / 10000);
         feeCost += fee;
@@ -207,7 +208,10 @@ export function runBacktest(raw: BacktestParams, customBars?: Bar[]): BacktestRe
   const finalI = idealEquity[idealEquity.length - 1] ?? initial;
   const finalR = realEquity[realEquity.length - 1] ?? initial;
   const totalDrag = finalI - finalR;
-  const partialImpact = Math.max(0, totalDrag - (slipCost + feeCost + latCost));
+  // Reconciled residual: signed difference between total drag and direct execution costs
+  // (positive when partial fills missed gains; negative when idle cash cushioned losses)
+  const directCosts = slipCost + feeCost + latCost;
+  const partialImpact = totalDrag - directCosts;
 
   const mean = rets.reduce((a, b) => a + b, 0) / (rets.length || 1);
   const std = Math.sqrt(rets.reduce((a, b) => a + (b - mean) ** 2, 0) / (rets.length || 1)) || 1e-6;
