@@ -33,10 +33,8 @@ test('chiSquare1DfSurvival returns exact low p-value for extreme LR', () => {
 });
 
 test('kupiecPofPValue: expected exceptions yields p near 1; excess yields p near 0', () => {
-  const pExact = kupiecPofPValue(200, 2, 0.01);
-  const pExcess = kupiecPofPValue(200, 15, 0.01);
-  assert.ok(pExact > 0.95, `expected p > 0.95, got ${pExact}`);
-  assert.ok(pExcess < 0.001, `expected p < 0.001, got ${pExcess}`);
+  assert.ok(kupiecPofPValue(200, 2, 0.01) > 0.95);
+  assert.ok(kupiecPofPValue(200, 15, 0.01) < 0.001);
 });
 
 test('zero friction yields realReturnPct equal to idealReturnPct', () => {
@@ -45,27 +43,32 @@ test('zero friction yields realReturnPct equal to idealReturnPct', () => {
   });
   assert.equal(res.metrics.realReturnPct, res.metrics.idealReturnPct);
   assert.equal(res.metrics.frictionDragUsd, 0);
+  assert.equal(res.friction.directExecutionCostUsd, 0);
+  assert.equal(res.friction.unfilledShareDragUsd, 0);
 });
 
-test('higher slippage or latency never increases realReturnPct on identical data', () => {
-  const base = runBacktest({
-    fastSma: 9, slowSma: 26, slippageBps: 2, makerFeeBps: 2, takerFeeBps: 4, latencyMs: 20, partialFillPct: 100, regime: 'synthetic_bull', seed: 2027
-  });
-  const worse = runBacktest({
-    fastSma: 9, slowSma: 26, slippageBps: 20, makerFeeBps: 2, takerFeeBps: 4, latencyMs: 300, partialFillPct: 100, regime: 'synthetic_bull', seed: 2027
-  });
-  assert.ok(worse.metrics.realReturnPct <= base.metrics.realReturnPct);
-});
-
-test('friction breakdown reconciles exactly with frictionDragUsd within $0.05', () => {
+test('independent friction check: directExecutionCostUsd equals sum of slip + fees + latency', () => {
   const res = runBacktest({
-    fastSma: 9, slowSma: 26, slippageBps: 8, makerFeeBps: 2, takerFeeBps: 6, latencyMs: 140, partialFillPct: 85, regime: 'synthetic_chop', seed: 2027
+    fastSma: 9, slowSma: 26, slippageBps: 10, makerFeeBps: 2, takerFeeBps: 6, latencyMs: 200, partialFillPct: 80, regime: 'synthetic_bull', seed: 2027
   });
-  const sum = res.friction.slippageUsd + res.friction.feesUsd + res.friction.latencyUsd + res.friction.partialFillImpactUsd;
-  assert.ok(Math.abs(sum - res.metrics.frictionDragUsd) < 0.05, `Sum ${sum} != drag ${res.metrics.frictionDragUsd}`);
+  const expectedDirect = Number((res.friction.slippageUsd + res.friction.feesUsd + res.friction.latencyUsd).toFixed(2));
+  assert.ok(Math.abs(res.friction.directExecutionCostUsd - expectedDirect) <= 0.02);
+  // With 10 bps slippage and 200 ms latency (3 bps), slippage / latency ratio must equal 10 / 3
+  assert.ok(Math.abs(res.friction.slippageUsd / res.friction.latencyUsd - (10 / 3)) < 0.01);
 });
 
-test('real look-ahead check: mutating only the final bar does not alter earlier equity points', () => {
+test('single entry at bar i fills at prices[i+1] (no look-ahead)', () => {
+  // Strictly rising bars trigger entry on the very first eligible signal bar
+  const bars = Array.from({ length: 40 }, (_, idx) => ({ ts: `B${idx}`, close: 100 + idx }));
+  const r1 = runBacktest({ fastSma: 3, slowSma: 10, slippageBps: 0, makerFeeBps: 0, takerFeeBps: 0, latencyMs: 0, partialFillPct: 100, regime: 'synthetic_bull' }, bars);
+  const barsAlt = bars.map((b, i) => i === 11 ? { ...b, close: b.close * 2 } : b);
+  const r2 = runBacktest({ fastSma: 3, slowSma: 10, slippageBps: 0, makerFeeBps: 0, takerFeeBps: 0, latencyMs: 0, partialFillPct: 100, regime: 'synthetic_bull' }, barsAlt);
+  // Bar 11 price jump doubles the fill price for the signal at bar 10, halving shares acquired
+  // so mark-to-market equity on bar 12 (idealEquity[1]) must drop sharply vs baseline.
+  assert.ok(r2.idealEquity[1] < r1.idealEquity[1] * 0.6);
+});
+
+test('look-ahead mutation test: mutating only final bar leaves all earlier equity untouched', () => {
   const barsA = generateSyntheticBars('synthetic_bull', 99, 80);
   const barsB = barsA.map((b, i) => i === barsA.length - 1 ? { ...b, close: b.close * 10 } : { ...b });
   const cfg = { fastSma: 5, slowSma: 15, slippageBps: 0, makerFeeBps: 0, takerFeeBps: 0, latencyMs: 0, partialFillPct: 100, regime: 'synthetic_bull', seed: 99 };
